@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 
 export async function POST(req) {
   try {
@@ -16,63 +17,32 @@ export async function POST(req) {
       );
     }
 
-    const contents = [];
+    const genAI = new GoogleGenerativeAI(apiKey);
+    const model = genAI.getGenerativeModel({
+      model: 'gemini-2.5-flash',
+      systemInstruction:
+        'Tu es Tchatchibara IA, un assistant intelligent, amical et utile. Tu réponds toujours en français, de manière claire et concise.',
+    });
+
+    const chatHistory = [];
     if (Array.isArray(history)) {
       for (const m of history) {
-        contents.push({
+        chatHistory.push({
           role: m.role === 'user' ? 'user' : 'model',
           parts: [{ text: m.content }],
         });
       }
     }
-    contents.push({ role: 'user', parts: [{ text: message }] });
 
-    // ⚠️ Point clé : ne pas utiliser ?key=, utiliser l'en-tête x-goog-api-key
-    const response = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,  // ← La clé AQ. doit être transmise ainsi
-        },
-        body: JSON.stringify({
-          contents,
-          systemInstruction: {
-            parts: [
-              {
-                text:
-                  'Tu es Tchatchibara IA, un assistant intelligent, amical et utile. Tu réponds toujours en français, de manière claire et concise.',
-              },
-            ],
-          },
-          generationConfig: {
-            temperature: 0.9,
-            maxOutputTokens: 2048,
-          },
-        }),
-      }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      console.error('Gemini error:', data);
-      return NextResponse.json(
-        { error: data.error?.message || 'Erreur Gemini API' },
-        { status: response.status }
-      );
-    }
-
-    const text =
-      data.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') ||
-      'Désolé, je n\'ai pas pu générer de réponse.';
+    const chat = model.startChat({ history: chatHistory });
+    const result = await chat.sendMessage(message);
+    const text = result.response.text() || 'Désolé, je n\'ai pas pu générer de réponse.';
 
     return NextResponse.json({ reply: text });
   } catch (err) {
     console.error('Server error:', err);
     return NextResponse.json(
-      { error: 'Erreur interne du serveur' },
+      { error: err.message || 'Erreur interne du serveur' },
       { status: 500 }
     );
   }
